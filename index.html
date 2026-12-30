@@ -422,6 +422,8 @@ footer {
     padding: 9px;
   }
 }
+/* Jaga pemutar video tetap stabil ketika halaman dibuka. */
+#video.page.active { animation: none; }
 /* Spasi khusus tautan video dan pertanyaan */
 #video .video-link {
   display: inline-block;
@@ -490,7 +492,7 @@ footer {
     <div class="progress-track">
       <div class="progress-fill" id="homeProgress"></div>
     </div>
-    <p id="progressText">0% completed</p>
+    <p id="progressText">0% completed</p><div id="progressChecklist" aria-live="polite"></div>
     <button class="secondary" onclick="resetProgress()">
       Reset Progress
     </button>
@@ -628,7 +630,7 @@ footer {
 <section id="video" class="page">
   <span class="badge">STEP 03</span>
   <h2>▶️ Watch and Learn</h2>
-  <p>Perhatikan pengucapan dan kosakata dalam video.</p>
+  <p>Watch the video carefully. You can pause or replay it whenever you need.</p>
   <div class="panel">
     <h3>Daily Routines in English</h3>
     <p>Belajar kegiatan sehari-hari melalui gambar dan pengucapan dalam Bahasa Inggris.</p>
@@ -641,17 +643,19 @@ footer {
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowfullscreen></iframe>
     </div>
-    <p>Sumber: Woodward English</p>
+    <p>Sumber: Woodward English. Jika video tidak tampil, gunakan tombol YouTube di bawah.</p>
+    
     <a class="primary video-link" href="https://www.youtube.com/watch?v=zNDIhOXy3IU" target="_blank" rel="noopener noreferrer">▶ Buka Video di YouTube</a>
+    <p id="watchFeedback" role="status"></p><button class="primary" id="watchButton" onclick="markWatched()">Finish Watching ✓</button>
     <h3>Think and Answer</h3>
     <p>Setelah menonton, coba jawab:</p>
     <ol>
-      <li>What time do you wake up?</li>
-      <li>What do you do before going to school?</li>
-      <li>What do you do after school?</li>
+      <li><label for="think1">What time do you wake up?</label><textarea id="think1" rows="2" placeholder="I wake up at ..."></textarea></li>
+      <li><label for="think2">What do you do before going to school?</label><textarea id="think2" rows="2" placeholder="Before school, I ..."></textarea></li>
+      <li><label for="think3">What do you do after school?</label><textarea id="think3" rows="2" placeholder="After school, I ..."></textarea></li>
     </ol>
   </div>
-  <button class="primary" onclick="complete('video')">Finish Watching ✓</button>
+  <p id="videoFeedback" role="status"></p><button class="primary" id="answerButton" onclick="finishVideo()">Save Answers ✓</button>
   <button class="secondary" onclick="openPage('games')">Next: Games →</button>
 </section>
 
@@ -721,16 +725,16 @@ footer {
 
   <div class="panel">
     <label>1. What new words did you learn?</label>
-    <textarea id="reflection1" rows="3"></textarea>
+    <textarea autocomplete="off" id="reflection1" rows="3"></textarea>
 
     <label>2. Which activity was easy for you?</label>
-    <textarea id="reflection2" rows="3"></textarea>
+    <textarea autocomplete="off" id="reflection2" rows="3"></textarea>
 
     <label>3. Which activity was difficult?</label>
-    <textarea id="reflection3" rows="3"></textarea>
+    <textarea autocomplete="off" id="reflection3" rows="3"></textarea>
 
     <label>4. How do you feel after learning?</label>
-    <select id="feeling" style="padding:12px;border-radius:10px;">
+    <select autocomplete="off" id="feeling" style="padding:12px;border-radius:10px;">
       <option value="">Choose your feeling</option>
       <option>😊 Happy</option>
       <option>😎 Confident</option>
@@ -744,7 +748,8 @@ footer {
       </button>
     </p>
 
-    <div id="reflectionFeedback" class="feedback"></div>
+    <button type="button" class="secondary" onclick="resetReflection()">Reset Reflection</button>
+    <div id="reflectionFeedback" class="feedback" role="status" aria-live="polite"></div>
   </div>
 </section>
 
@@ -857,6 +862,7 @@ const vocabulary = [
 ========================= */
 
 function showPage(id, button) {
+
   document.querySelectorAll(".page").forEach(page=>{
     page.classList.remove("active");
   });
@@ -899,38 +905,62 @@ const englishStorage = {
   }
 };
 
-let completed = JSON.parse(
-  englishStorage.getItem("englishfun_progress") || "[]"
-);
+// A new page load starts a new learning attempt, including after browser refresh.
+['englishfun_progress','englishfun_watched','englishfun_video_answers','englishfun_reflection','englishfun_score'].forEach(key => englishStorage.removeItem(key));
+let completed = [];
+const completionButtons = Array.from(document.querySelectorAll('button[onclick^="complete("]')).map(btn => ({btn, label: btn.textContent}));
+function restoreCompletionButtons() {
+  completionButtons.forEach(({btn,label}) => {
+    btn.textContent = label;
+    btn.removeAttribute('aria-pressed');
+  });
+  document.querySelectorAll('.completion-feedback').forEach(el => el.remove());
+}
 
+const activityLabels = {guide:'Learning Guide',material:'Vocabulary / Material',video:'Video & Think and Answer',guess:'Guess the Picture',matching:'Matching Game',sentence:'Arrange the Sentence',quiz:'Quiz',reflection:'Reflection'};
+function markWatched(){
+ englishStorage.setItem('englishfun_watched','true');
+ document.getElementById('watchFeedback').textContent='✓ Great! You have marked this video as watched. Now answer the three questions below.';
+ document.getElementById('watchButton').textContent='✓ Watching marked';
+}
+function finishVideo(){
+ const answers=[1,2,3].map(n=>document.getElementById('think'+n).value.trim());
+ if(englishStorage.getItem('englishfun_watched')!=='true'){document.getElementById('videoFeedback').textContent='Please mark Finish Watching first.';return;}
+ if(answers.some(x=>!x)){document.getElementById('videoFeedback').textContent='Please answer all three questions first.';return;}
+ englishStorage.setItem('englishfun_video_answers',JSON.stringify(answers));
+ complete('video');
+}
 function complete(section) {
-  if(!completed.includes(section)){
-    completed.push(section);
-  }
-
-  englishStorage.setItem(
-    "englishfun_progress",
-    JSON.stringify(completed)
-  );
-
-  updateProgress();
+ if(!completed.includes(section)) completed.push(section);
+ englishStorage.setItem('englishfun_progress',JSON.stringify(completed));
+ updateProgress();
+ const btn=document.querySelector('[onclick="complete(\''+section+'\')"]');
+ if(btn){btn.textContent='✓ Completed';btn.setAttribute('aria-pressed','true');}
+ if(section==='video') document.getElementById('videoFeedback').textContent='✓ Answers saved and video activity completed! Check your progress on Home.';
+ else if(btn){let msg=btn.parentElement.querySelector('.completion-feedback');if(!msg){msg=document.createElement('p');msg.className='completion-feedback';msg.setAttribute('role','status');btn.insertAdjacentElement('afterend',msg);}msg.textContent='✓ Completed! Check Your Learning Progress on Home.';}
 }
-
 function updateProgress() {
-  const total = 8;
-  const percentage = Math.round(completed.length/total*100);
-
-  document.getElementById("homeProgress").style.width =
-    percentage+"%";
-
-  document.getElementById("progressText").textContent =
-    percentage+"% completed";
+ const keys=Object.keys(activityLabels);const count=keys.filter(k=>completed.includes(k)).length;
+ const percentage=Math.round(count/keys.length*100);
+ document.getElementById('homeProgress').style.width=percentage+'%';
+ document.getElementById('progressText').textContent=percentage+'% completed — '+count+'/'+keys.length+' activities';
+ document.getElementById('progressChecklist').innerHTML=keys.map(k=>'<p style="margin:8px 0">'+(completed.includes(k)?'✅':'⬜')+' '+activityLabels[k]+' — '+(completed.includes(k)?'Completed':'Not completed')+'</p>').join('');
 }
-
+const savedVideoAnswers=JSON.parse(englishStorage.getItem('englishfun_video_answers')||'null');
+if(englishStorage.getItem('englishfun_watched')==='true'){document.getElementById('watchFeedback').textContent='✓ Watching marked.';document.getElementById('watchButton').textContent='✓ Watching marked';}
+if(savedVideoAnswers) savedVideoAnswers.forEach((v,i)=>document.getElementById('think'+(i+1)).value=v);
 function resetProgress() {
   if(confirm("Reset all learning progress?")){
     completed = [];
+    restoreCompletionButtons();
+    resetReflection(false);
     englishStorage.removeItem("englishfun_progress");
+    englishStorage.removeItem('englishfun_watched');
+    englishStorage.removeItem('englishfun_video_answers');
+    [1,2,3].forEach(n=>document.getElementById('think'+n).value='');
+    document.getElementById('watchFeedback').textContent='';
+    document.getElementById('videoFeedback').textContent='';
+    document.getElementById('watchButton').textContent='Finish Watching ✓';
     updateProgress();
   }
 }
@@ -1506,6 +1536,7 @@ function renderQuiz() {
 
     <button id="nextQuiz"
       class="secondary"
+      type="button"
       style="display:none"
       onclick="quizIndex++;renderQuiz()">
       Next Question →
@@ -1537,8 +1568,11 @@ function checkQuiz(button,index) {
       "Keep learning! The green answer is correct.";
   }
 
-  document.getElementById("nextQuiz").style.display =
-    "inline-block";
+  const nextButton = document.getElementById("nextQuiz");
+  nextButton.textContent = quizIndex === quizQuestions.length - 1
+    ? "Finish Quiz ✓"
+    : "Next Question →";
+  nextButton.style.display = "inline-block";
 }
 
 function restartQuiz() {
@@ -1550,6 +1584,28 @@ function restartQuiz() {
 /* =========================
    REFLECTION
 ========================= */
+
+function clearReflectionFields() {
+  englishStorage.removeItem("englishfun_reflection");
+  ["reflection1", "reflection2", "reflection3", "feeling"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.value = ""; el.defaultValue = ""; }
+  });
+  const feedback = document.getElementById("reflectionFeedback");
+  if (feedback) feedback.textContent = "";
+}
+
+function resetReflection(ask = true) {
+  if (ask && !confirm("Reset your reflection answers?")) return;
+  clearReflectionFields();
+  ["reflection1", "reflection2", "reflection3", "feeling"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  completed = completed.filter(item => item !== "reflection");
+  englishStorage.setItem("englishfun_progress", JSON.stringify(completed));
+  updateProgress();
+  document.getElementById("reflectionFeedback").textContent = ask ? "✓ Reflection reset. You can answer again." : "";
+}
 
 function saveReflection() {
   const reflection = {
@@ -1569,10 +1625,8 @@ function saveReflection() {
     return;
   }
 
-  englishStorage.setItem(
-    "englishfun_reflection",
-    JSON.stringify(reflection)
-  );
+  // Values stay in the form for the current page session.
+  // A full reload starts a new attempt, as in the existing progress design.
 
   document.getElementById("reflectionFeedback").textContent =
     "🌟 Reflection saved. Thank you for learning today!";
@@ -1580,23 +1634,20 @@ function saveReflection() {
   complete("reflection");
 }
 
-const savedReflection = JSON.parse(
-  englishStorage.getItem("englishfun_reflection") || "null"
-);
-
-if(savedReflection){
-  document.getElementById("reflection1").value =
-    savedReflection.words;
-
-  document.getElementById("reflection2").value =
-    savedReflection.easy;
-
-  document.getElementById("reflection3").value =
-    savedReflection.difficult;
-
-  document.getElementById("feeling").value =
-    savedReflection.feeling;
+// Keep draft in the current page; never clear it during navigation or pageshow.
+const reflectionIds = ["reflection1", "reflection2", "reflection3", "feeling"];
+function invalidateReflection() {
+  if (!completed.includes("reflection")) return;
+  completed = completed.filter(item => item !== "reflection");
+  englishStorage.setItem("englishfun_progress", JSON.stringify(completed));
+  updateProgress();
+  document.getElementById("reflectionFeedback").textContent = "Answers changed. Press Save Reflection to complete again.";
 }
+reflectionIds.forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener("input", invalidateReflection);
+  el.addEventListener("change", invalidateReflection);
+});
 
 </script>
 
